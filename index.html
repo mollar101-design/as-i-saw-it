@@ -130,26 +130,16 @@
 <script>
 "use strict";
 const MODES = [
-  {id:"natural",    name:"Natural",       desc:"True to your eyes — gentle color and light, nothing fake.",
-   filter:"saturate(1.12) contrast(1.05) brightness(1.03)"},
-  {id:"historical", name:"Historical",    desc:"Sepia and vignette, like the view is already a memory.",
-   filter:"sepia(0.75) contrast(1.08) brightness(0.97) saturate(0.85)", overlay:"vignette"},
-  {id:"cool",       name:"Cool",          desc:"Crisp blue tones and punchy contrast.",
-   filter:"saturate(1.25) contrast(1.15) hue-rotate(-12deg) brightness(1.02)", overlay:"coolTint"},
-  {id:"night",      name:"Night",         desc:"Deep evening blues with glowing lights.",
-   filter:"brightness(0.72) contrast(1.18) saturate(1.15) hue-rotate(8deg)", overlay:"nightTint"},
-  {id:"cinematic",  name:"Cinematic",     desc:"Teal-and-orange film look with letterbox bars.",
-   filter:"contrast(1.18) saturate(1.12) sepia(0.22) hue-rotate(-8deg)", overlay:"letterbox"},
-  {id:"egypt90s",   name:"Egypt 90s",     desc:"Warm film photo with the orange date stamp, like a family album.",
-   filter:"sepia(0.45) saturate(1.3) contrast(1.05) brightness(1.06)", overlay:"datestamp"},
-  {id:"golden",     name:"Golden Hour",   desc:"Sunset warmth and a soft glow.",
-   filter:"sepia(0.35) saturate(1.35) brightness(1.08) contrast(1.04)", overlay:"glow"},
-  {id:"bw",         name:"Black & White", desc:"Timeless monochrome with strong contrast.",
-   filter:"grayscale(1) contrast(1.22) brightness(1.02)"},
-  {id:"funny",      name:"Funny",         desc:"Over-the-top color and a WOW sticker. For the group chat.",
-   filter:"saturate(1.9) contrast(1.12) hue-rotate(18deg)", overlay:"wow"},
-  {id:"document",   name:"Document",      desc:"Clean, high-contrast scan look with corner guides.",
-   filter:"grayscale(0.9) contrast(1.45) brightness(1.12)", overlay:"corners"}
+  {id:"natural",    name:"Natural",       desc:"True to your eyes — gentle color and light, nothing fake."},
+  {id:"historical", name:"Historical",    desc:"Sepia and vignette, like the view is already a memory.", overlay:"vignette"},
+  {id:"cool",       name:"Cool",          desc:"Crisp blue tones and punchy contrast.", overlay:"coolTint"},
+  {id:"night",      name:"Night",         desc:"Deep evening blues with glowing lights.", overlay:"nightTint"},
+  {id:"cinematic",  name:"Cinematic",     desc:"Teal-and-orange film look with letterbox bars.", overlay:"letterbox"},
+  {id:"egypt90s",   name:"Egypt 90s",     desc:"Warm film photo with the orange date stamp, like a family album.", overlay:"datestamp"},
+  {id:"golden",     name:"Golden Hour",   desc:"Sunset warmth and a soft glow.", overlay:"glow"},
+  {id:"bw",         name:"Black & White", desc:"Timeless monochrome with strong contrast."},
+  {id:"funny",      name:"Funny",         desc:"Over-the-top color and a WOW sticker. For the group chat.", overlay:"wow"},
+  {id:"document",   name:"Document",      desc:"Clean, high-contrast scan look with corner guides.", overlay:"corners"}
 ];
 
 const view = document.getElementById("view");
@@ -197,6 +187,75 @@ function demoScene(){
   x.fillStyle = "rgba(255,205,120,0.5)";
   for(let i=0;i<40;i++) x.fillRect(640+((i*53)%260), 712+((i*29)%86), 26+((i*17)%40), 3);
   return c;
+}
+
+
+/* ---------- per-pixel mode engine (works on iOS Safari; canvas filter does not) ---------- */
+// PIXEL-MODES-V2
+function clamp255(v){ return v<0?0:(v>255?255:v); }
+function adjust(r,g,b,bright,contrast,sat){
+  r*=bright; g*=bright; b*=bright;
+  r=(r-128)*contrast+128; g=(g-128)*contrast+128; b=(b-128)*contrast+128;
+  const lum=0.299*r+0.587*g+0.114*b;
+  r=lum+(r-lum)*sat; g=lum+(g-lum)*sat; b=lum+(b-lum)*sat;
+  return [r,g,b];
+}
+function sepiaMix(r,g,b,amt){
+  const sr=0.393*r+0.769*g+0.189*b, sg=0.349*r+0.686*g+0.168*b, sb=0.272*r+0.534*g+0.131*b;
+  return [r+(sr-r)*amt, g+(sg-g)*amt, b+(sb-b)*amt];
+}
+function transformPixel(id,r,g,b){
+  let o;
+  switch(id){
+    case "natural":
+      o=adjust(r,g,b,1.05,1.10,1.35); break;
+    case "historical":
+      o=adjust(r,g,b,0.97,1.12,0.55); o=sepiaMix(o[0],o[1],o[2],0.92);
+      o=[o[0]*1.05,o[1]*0.92,o[2]*0.72]; break;
+    case "cool":
+      o=adjust(r,g,b,1.03,1.18,1.35);
+      o=[o[0]*0.52, o[1]*1.0+6, o[2]*1.55+38]; break;
+    case "night": {
+      o=adjust(r,g,b,0.52,1.22,1.15);
+      const lum=(0.299*r+0.587*g+0.114*b)/255;
+      o=[o[0]*0.45, o[1]*0.68, o[2]*1.45+34*(1-lum)]; break;
+    }
+    case "cinematic": {
+      o=adjust(r,g,b,1.0,1.28,1.18);
+      const lum=(0.299*o[0]+0.587*o[1]+0.114*o[2])/255;
+      // teal shadows, orange highlights
+      o=[o[0]*(0.88+0.35*lum), o[1]*(1.02-0.04*lum), o[2]*(1.22-0.45*lum)]; break;
+    }
+    case "egypt90s":
+      o=adjust(r,g,b,1.09,1.08,1.5); o=sepiaMix(o[0],o[1],o[2],0.5);
+      o=[o[0]*1.38, o[1]*1.0, o[2]*0.48]; break;
+    case "golden":
+      o=adjust(r,g,b,1.12,1.06,1.55);
+      o=[o[0]*1.5+22, o[1]*1.05+6, o[2]*0.4]; break;
+    case "bw": {
+      const lum=0.299*r+0.587*g+0.114*b;
+      const v=(lum-128)*1.32+134; o=[v,v,v]; break;
+    }
+    case "funny":
+      o=adjust(r,g,b,1.07,1.16,2.3);
+      o=[o[0]*1.12, o[1]*0.96, o[2]*1.18]; break;
+    case "document": {
+      const lum=0.299*r+0.587*g+0.114*b;
+      let v=(lum-128)*1.85+150; o=[v,v,v*1.01]; break;
+    }
+    default: o=[r,g,b];
+  }
+  return [clamp255(o[0]),clamp255(o[1]),clamp255(o[2])];
+}
+function applyModePixels(x,w,h,mode,alpha){
+  if(alpha<=0) return;
+  const img=x.getImageData(0,0,w,h), d=img.data;
+  for(let i=0;i<d.length;i+=4){
+    const r=d[i],g=d[i+1],b=d[i+2];
+    const o=transformPixel(mode.id,r,g,b);
+    d[i]=r+(o[0]-r)*alpha; d[i+1]=g+(o[1]-g)*alpha; d[i+2]=b+(o[2]-b)*alpha;
+  }
+  x.putImageData(img,0,0);
 }
 
 /* ---------- rendering ---------- */
@@ -257,17 +316,12 @@ function renderTo(canvas, mode, alpha, originalOnly){
   const w = source.width, h = source.height;
   canvas.width = w; canvas.height = h;
   const x = canvas.getContext("2d");
-  x.filter = "none"; x.globalAlpha = 1;
+  x.globalAlpha = 1;
   x.drawImage(source,0,0);
   if(originalOnly) return;
-  const tmp = document.createElement("canvas"); tmp.width = w; tmp.height = h;
-  const tx = tmp.getContext("2d");
-  try{ tx.filter = mode.filter; }catch(e){ /* older browser: overlay still applies */ }
-  tx.drawImage(source,0,0);
-  tx.filter = "none";
-  drawOverlay(tx, w, h, mode.overlay);
+  applyModePixels(x, w, h, mode, alpha);
   x.globalAlpha = alpha;
-  x.drawImage(tmp,0,0);
+  drawOverlay(x, w, h, mode.overlay);
   x.globalAlpha = 1;
 }
 
@@ -309,7 +363,7 @@ function buildModes(){
 
 function setSource(canvas){
   // cap size for speed/memory
-  const MAX = 2048;
+  const MAX = 1600;
   if(canvas.width > MAX || canvas.height > MAX){
     const s = MAX / Math.max(canvas.width, canvas.height);
     const c = document.createElement("canvas");
