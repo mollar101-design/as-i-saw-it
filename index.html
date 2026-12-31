@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>As I Saw It — Point-of-View Photo Modes</title>
+<meta name="description" content="Turn phone and AI-glasses photos into the view as you saw it. 10 free modes, processed on your device.">
+<style>
+  :root{
+    --bg:#101014; --card:#1b1b22; --card2:#23232e; --text:#f4f1ea; --muted:#a7a3b8;
+    --accent:#ffb347; --accent2:#ff7a59; --line:#333344; --radius:18px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:radial-gradient(1200px 600px at 50% -10%, #2a2138 0%, var(--bg) 55%); color:var(--text);}
+  .wrap{max-width:760px; margin:0 auto; padding:20px 16px 48px}
+  header{text-align:center; padding:14px 0 6px}
+  .logo{font-size:40px; line-height:1}
+  h1{margin:8px 0 4px; font-size:32px; letter-spacing:.3px}
+  .tag{color:var(--muted); margin:0 auto; max-width:520px; font-size:15px; line-height:1.5}
+  .badge{display:inline-block; margin-top:12px; padding:5px 12px; border:1px solid var(--line);
+         border-radius:999px; font-size:12.5px; color:var(--accent); background:rgba(255,179,71,.08)}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+        padding:16px; margin-top:18px}
+  .stage{position:relative; border-radius:14px; overflow:hidden; background:#000; line-height:0}
+  canvas#view{width:100%; height:auto; display:block; touch-action:manipulation}
+  .compareTag{position:absolute; top:10px; left:10px; background:rgba(0,0,0,.65); color:#fff;
+              font-size:12px; padding:4px 10px; border-radius:999px; display:none; line-height:1.4}
+  .row{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px}
+  button{font:inherit; cursor:pointer; border-radius:12px; border:1px solid var(--line);
+         background:var(--card2); color:var(--text); padding:12px 16px; font-size:15px; flex:1 1 auto}
+  button:active{transform:scale(.98)}
+  button.primary{background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#1c1206;
+                 border:none; font-weight:700}
+  button:disabled{opacity:.45; cursor:default}
+  .hint{color:var(--muted); font-size:13px; margin-top:10px; line-height:1.5}
+  h2{font-size:17px; margin:4px 0 12px}
+  .modes{display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:10px}
+  .mode{padding:8px; text-align:center; border-radius:14px}
+  .mode canvas{width:100%; height:auto; border-radius:9px; display:block; background:#000}
+  .mode span{display:block; margin-top:7px; font-size:13px}
+  .mode.sel{border-color:var(--accent); box-shadow:0 0 0 2px var(--accent) inset; background:#2a2333}
+  .sliderRow{display:flex; align-items:center; gap:12px; margin-top:16px}
+  .sliderRow label{font-size:14px; color:var(--muted); white-space:nowrap}
+  input[type=range]{flex:1; accent-color:var(--accent); height:28px}
+  #intensityVal{font-variant-numeric:tabular-nums; min-width:44px; text-align:right}
+  video#cam{width:100%; border-radius:14px; background:#000; display:none}
+  .gallery{display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:10px}
+  .gitem{position:relative}
+  .gitem img{width:100%; aspect-ratio:1; object-fit:cover; border-radius:12px; display:block}
+  .gitem .del{position:absolute; top:6px; right:6px; width:28px; height:28px; padding:0; flex:none;
+              border-radius:50%; background:rgba(0,0,0,.7); color:#fff; font-size:15px; line-height:1}
+  .gitem .cap{font-size:11.5px; color:var(--muted); margin-top:5px; text-align:center}
+  .empty{color:var(--muted); font-size:14px}
+  .note{font-size:14px; line-height:1.65; color:#d8d4e6}
+  .note b{color:var(--text)}
+  footer{text-align:center; color:var(--muted); font-size:12.5px; margin-top:26px; line-height:1.6}
+  .toast{position:fixed; left:50%; bottom:22px; transform:translateX(-50%) translateY(80px);
+         background:#2e2e3d; color:#fff; padding:11px 18px; border-radius:999px; font-size:14px;
+         transition:transform .25s ease; z-index:50; max-width:90vw; text-align:center}
+  .toast.show{transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo" aria-hidden="true">👁️</div>
+    <h1>As I Saw It</h1>
+    <p class="tag">You saw the view. Now make the photo look the way your eyes saw it —
+       natural, historical, Egypt in the 90s, and more.</p>
+    <span class="badge">Free version · all 10 modes · no sign-up</span>
+  </header>
+
+  <section class="card" aria-label="Photo editor">
+    <div class="stage">
+      <canvas id="view" width="1080" height="810"></canvas>
+      <span class="compareTag" id="compareTag">Original</span>
+    </div>
+    <div class="row">
+      <button class="primary" id="uploadBtn" type="button">📷 Upload a photo</button>
+      <button id="cameraBtn" type="button">🎥 Use camera</button>
+      <input type="file" id="fileInput" accept="image/*" hidden>
+    </div>
+    <video id="cam" playsinline autoplay muted></video>
+    <div class="row" id="camRow" style="display:none">
+      <button class="primary" id="snapBtn" type="button">Take photo</button>
+      <button id="camCloseBtn" type="button">Close camera</button>
+    </div>
+    <p class="hint">Works with phone photos and with AI-glasses photos you upload after they sync
+       to your phone. Honest note: glasses capture from an eye-level camera — no app can record
+       directly from your eyes yet. This makes the photo feel like the view you remember.</p>
+  </section>
+
+  <section class="card" aria-label="Modes">
+    <h2>Choose a mode</h2>
+    <div class="modes" id="modes"></div>
+    <div class="sliderRow">
+      <label for="intensity">Intensity</label>
+      <input type="range" id="intensity" min="0" max="100" value="100">
+      <span id="intensityVal">100%</span>
+    </div>
+    <div class="row">
+      <button id="compareBtn" type="button">👆 Hold to compare</button>
+      <button class="primary" id="downloadBtn" type="button">⬇️ Download</button>
+      <button id="shareBtn" type="button">↗️ Share</button>
+    </div>
+    <p class="hint" id="modeDesc"></p>
+  </section>
+
+  <section class="card" aria-label="Your creations">
+    <h2>Your creations</h2>
+    <div class="gallery" id="gallery"></div>
+    <p class="empty" id="galleryEmpty">Nothing saved yet — download or share a photo and it will appear here on this device.</p>
+  </section>
+
+  <section class="card" aria-label="About">
+    <h2>Free now, premium later</h2>
+    <p class="note">This free version includes <b>all 10 modes</b> so you can try the idea.
+       A premium version with extra modes and an iPhone app is planned if people love it —
+       nothing to buy here today, and no account needed.</p>
+    <p class="note"><b>Private by design:</b> your photos are processed entirely on your device.
+       Nothing is uploaded, tracked, or stored on a server. Your creations gallery lives only
+       in this browser.</p>
+  </section>
+
+  <footer>As I Saw It · free web version · photos never leave your device</footer>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+const MODES = [
+  {id:"natural",    name:"Natural",       desc:"True to your eyes — gentle color and light, nothing fake.",
+   filter:"saturate(1.12) contrast(1.05) brightness(1.03)"},
+  {id:"historical", name:"Historical",    desc:"Sepia and vignette, like the view is already a memory.",
+   filter:"sepia(0.75) contrast(1.08) brightness(0.97) saturate(0.85)", overlay:"vignette"},
+  {id:"cool",       name:"Cool",          desc:"Crisp blue tones and punchy contrast.",
+   filter:"saturate(1.25) contrast(1.15) hue-rotate(-12deg) brightness(1.02)", overlay:"coolTint"},
+  {id:"night",      name:"Night",         desc:"Deep evening blues with glowing lights.",
+   filter:"brightness(0.72) contrast(1.18) saturate(1.15) hue-rotate(8deg)", overlay:"nightTint"},
+  {id:"cinematic",  name:"Cinematic",     desc:"Teal-and-orange film look with letterbox bars.",
+   filter:"contrast(1.18) saturate(1.12) sepia(0.22) hue-rotate(-8deg)", overlay:"letterbox"},
+  {id:"egypt90s",   name:"Egypt 90s",     desc:"Warm film photo with the orange date stamp, like a family album.",
+   filter:"sepia(0.45) saturate(1.3) contrast(1.05) brightness(1.06)", overlay:"datestamp"},
+  {id:"golden",     name:"Golden Hour",   desc:"Sunset warmth and a soft glow.",
+   filter:"sepia(0.35) saturate(1.35) brightness(1.08) contrast(1.04)", overlay:"glow"},
+  {id:"bw",         name:"Black & White", desc:"Timeless monochrome with strong contrast.",
+   filter:"grayscale(1) contrast(1.22) brightness(1.02)"},
+  {id:"funny",      name:"Funny",         desc:"Over-the-top color and a WOW sticker. For the group chat.",
+   filter:"saturate(1.9) contrast(1.12) hue-rotate(18deg)", overlay:"wow"},
+  {id:"document",   name:"Document",      desc:"Clean, high-contrast scan look with corner guides.",
+   filter:"grayscale(0.9) contrast(1.45) brightness(1.12)", overlay:"corners"}
+];
+
+const view = document.getElementById("view");
+const vctx = view.getContext("2d");
+let source = null;            // HTMLCanvasElement with the original photo
+let currentMode = MODES[0];
+let intensity = 1;
+let comparing = false;
+
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove("show"), 2600);
+}
+
+/* ---------- default demo scene (drawn, no external image) ---------- */
+function demoScene(){
+  const c = document.createElement("canvas"); c.width = 1080; c.height = 810;
+  const x = c.getContext("2d");
+  const sky = x.createLinearGradient(0,0,0,810);
+  sky.addColorStop(0,"#2b4a7a"); sky.addColorStop(0.55,"#e88a4e"); sky.addColorStop(0.78,"#f7c873");
+  x.fillStyle = sky; x.fillRect(0,0,1080,810);
+  x.fillStyle = "#fff3c4"; x.beginPath(); x.arc(760,470,72,0,Math.PI*2); x.fill();
+  x.fillStyle = "rgba(255,220,150,0.35)"; x.beginPath(); x.arc(760,470,120,0,Math.PI*2); x.fill();
+  // distant skyline
+  x.fillStyle = "#4a3a5e";
+  const far = [40,150,90,210,120,180,70,240,110,160,85,200,130,95,175,60];
+  let px = 0;
+  far.forEach((h,i)=>{ const w = 62; x.fillRect(px, 620-h, w-6, h); px += w; });
+  // near skyline with lit windows
+  x.fillStyle = "#241c33"; px = -20;
+  const near = [260,340,210,390,300,240,360,275,320,230,350,290];
+  near.forEach(h=>{
+    const w = 96; x.fillRect(px, 700-h, w-10, h);
+    x.fillStyle = "#ffd97a";
+    for(let wy=700-h+18; wy<680; wy+=26)
+      for(let wx=px+10; wx<px+w-24; wx+=22)
+        if((wx*7+wy*13)%5<2) x.fillRect(wx,wy,9,12);
+    x.fillStyle = "#241c33"; px += w;
+  });
+  // water
+  const water = x.createLinearGradient(0,700,0,810);
+  water.addColorStop(0,"#3a2c50"); water.addColorStop(1,"#171126");
+  x.fillStyle = water; x.fillRect(0,700,1080,110);
+  x.fillStyle = "rgba(255,205,120,0.5)";
+  for(let i=0;i<40;i++) x.fillRect(640+((i*53)%260), 712+((i*29)%86), 26+((i*17)%40), 3);
+  return c;
+}
+
+/* ---------- rendering ---------- */
+function drawOverlay(x, w, h, kind){
+  if(!kind) return;
+  if(kind === "vignette"){
+    const g = x.createRadialGradient(w/2,h/2,Math.min(w,h)*0.35, w/2,h/2, Math.max(w,h)*0.75);
+    g.addColorStop(0,"rgba(0,0,0,0)"); g.addColorStop(1,"rgba(30,16,4,0.55)");
+    x.fillStyle = g; x.fillRect(0,0,w,h);
+  } else if(kind === "coolTint"){
+    x.fillStyle = "rgba(40,110,255,0.10)"; x.fillRect(0,0,w,h);
+  } else if(kind === "nightTint"){
+    x.fillStyle = "rgba(10,20,80,0.22)"; x.fillRect(0,0,w,h);
+    const g = x.createRadialGradient(w/2,h/2,Math.min(w,h)*0.3, w/2,h/2, Math.max(w,h)*0.8);
+    g.addColorStop(0,"rgba(0,0,0,0)"); g.addColorStop(1,"rgba(0,0,20,0.5)");
+    x.fillStyle = g; x.fillRect(0,0,w,h);
+  } else if(kind === "letterbox"){
+    const bar = Math.round(h*0.11);
+    x.fillStyle = "#000"; x.fillRect(0,0,w,bar); x.fillRect(0,h-bar,w,bar);
+  } else if(kind === "datestamp"){
+    const d = new Date();
+    const stamp = "'90 " + String(d.getMonth()+1).padStart(2,"0") + " " + String(d.getDate()).padStart(2,"0");
+    const fs = Math.max(20, Math.round(w*0.045));
+    x.font = "bold " + fs + "px 'Courier New', monospace";
+    x.textAlign = "right"; x.textBaseline = "bottom";
+    x.shadowColor = "rgba(255,90,0,0.9)"; x.shadowBlur = fs*0.35;
+    x.fillStyle = "#ff8c1a";
+    x.fillText(stamp, w - fs*0.7, h - fs*0.6);
+    x.shadowBlur = 0;
+  } else if(kind === "glow"){
+    const g = x.createRadialGradient(w*0.72,h*0.3,10, w*0.72,h*0.3, Math.max(w,h)*0.85);
+    g.addColorStop(0,"rgba(255,190,90,0.38)"); g.addColorStop(1,"rgba(255,140,40,0)");
+    x.fillStyle = g; x.fillRect(0,0,w,h);
+  } else if(kind === "wow"){
+    const fs = Math.max(28, Math.round(w*0.09));
+    x.save();
+    x.translate(w*0.82, h*0.16); x.rotate(-0.22);
+    x.font = "900 " + fs + "px Arial, sans-serif";
+    x.textAlign = "center"; x.textBaseline = "middle";
+    x.lineWidth = fs*0.16; x.strokeStyle = "#fff"; x.strokeText("WOW!",0,0);
+    x.fillStyle = "#ffcf00"; x.fillText("WOW!",0,0);
+    x.restore();
+    x.font = Math.round(fs*0.8) + "px Arial"; x.textAlign = "left";
+    x.fillText("⭐", w*0.04, h*0.14);
+    x.fillText("⭐", w*0.12, h*0.92);
+  } else if(kind === "corners"){
+    const m = Math.round(Math.min(w,h)*0.045), L = Math.round(Math.min(w,h)*0.11);
+    x.strokeStyle = "rgba(20,200,120,0.95)"; x.lineWidth = Math.max(3, Math.round(w*0.006));
+    x.lineCap = "round";
+    const corner = (cx,cy,dx,dy)=>{
+      x.beginPath(); x.moveTo(cx+dx*L,cy); x.lineTo(cx,cy); x.lineTo(cx,cy+dy*L); x.stroke();
+    };
+    corner(m,m,1,1); corner(w-m,m,-1,1); corner(m,h-m,1,-1); corner(w-m,h-m,-1,-1);
+  }
+}
+
+function renderTo(canvas, mode, alpha, originalOnly){
+  const w = source.width, h = source.height;
+  canvas.width = w; canvas.height = h;
+  const x = canvas.getContext("2d");
+  x.filter = "none"; x.globalAlpha = 1;
+  x.drawImage(source,0,0);
+  if(originalOnly) return;
+  const tmp = document.createElement("canvas"); tmp.width = w; tmp.height = h;
+  const tx = tmp.getContext("2d");
+  try{ tx.filter = mode.filter; }catch(e){ /* older browser: overlay still applies */ }
+  tx.drawImage(source,0,0);
+  tx.filter = "none";
+  drawOverlay(tx, w, h, mode.overlay);
+  x.globalAlpha = alpha;
+  x.drawImage(tmp,0,0);
+  x.globalAlpha = 1;
+}
+
+function render(){
+  if(!source) return;
+  renderTo(view, currentMode, intensity, comparing);
+  document.getElementById("compareTag").style.display = comparing ? "block" : "none";
+  document.getElementById("modeDesc").textContent = currentMode.name + " — " + currentMode.desc;
+}
+
+/* ---------- mode picker with live thumbnails ---------- */
+function buildModes(){
+  const box = document.getElementById("modes");
+  box.innerHTML = "";
+  MODES.forEach(mode=>{
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "mode" + (mode===currentMode ? " sel" : "");
+    b.setAttribute("aria-label", mode.name + " mode");
+    const thumb = document.createElement("canvas");
+    // thumbnail from a downscaled copy of the source
+    const scale = 220 / source.width;
+    const small = document.createElement("canvas");
+    small.width = 220; small.height = Math.max(1, Math.round(source.height*scale));
+    small.getContext("2d").drawImage(source,0,0,small.width,small.height);
+    const keep = source; source = small;
+    renderTo(thumb, mode, 1, false);
+    source = keep;
+    const label = document.createElement("span"); label.textContent = mode.name;
+    b.appendChild(thumb); b.appendChild(label);
+    b.addEventListener("click", ()=>{
+      currentMode = mode;
+      box.querySelectorAll(".mode").forEach(el=>el.classList.remove("sel"));
+      b.classList.add("sel");
+      render();
+    });
+    box.appendChild(b);
+  });
+}
+
+function setSource(canvas){
+  // cap size for speed/memory
+  const MAX = 2048;
+  if(canvas.width > MAX || canvas.height > MAX){
+    const s = MAX / Math.max(canvas.width, canvas.height);
+    const c = document.createElement("canvas");
+    c.width = Math.round(canvas.width*s); c.height = Math.round(canvas.height*s);
+    c.getContext("2d").drawImage(canvas,0,0,c.width,c.height);
+    canvas = c;
+  }
+  source = canvas;
+  buildModes();
+  render();
+}
+
+/* ---------- upload ---------- */
+const fileInput = document.getElementById("fileInput");
+document.getElementById("uploadBtn").addEventListener("click", ()=>fileInput.click());
+fileInput.addEventListener("change", ()=>{
+  const f = fileInput.files && fileInput.files[0];
+  if(!f) return;
+  const url = URL.createObjectURL(f);
+  const img = new Image();
+  img.onload = ()=>{
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext("2d").drawImage(img,0,0);
+    URL.revokeObjectURL(url);
+    setSource(c);
+    toast("Photo loaded — pick a mode 👇");
+  };
+  img.onerror = ()=>{ URL.revokeObjectURL(url); toast("That file could not be opened as a photo."); };
+  img.src = url;
+  fileInput.value = "";
+});
+
+/* ---------- camera ---------- */
+const cam = document.getElementById("cam");
+let camStream = null;
+async function openCamera(){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    toast("Camera isn't available in this browser — upload a photo instead.");
+    return;
+  }
+  try{
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:"environment" }, audio:false
+    });
+    cam.srcObject = camStream;
+    cam.style.display = "block";
+    document.getElementById("camRow").style.display = "flex";
+    cam.scrollIntoView({behavior:"smooth", block:"center"});
+  }catch(e){
+    toast("Camera permission was blocked — upload a photo instead.");
+  }
+}
+function closeCamera(){
+  if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream = null; }
+  cam.srcObject = null; cam.style.display = "none";
+  document.getElementById("camRow").style.display = "none";
+}
+document.getElementById("cameraBtn").addEventListener("click", openCamera);
+document.getElementById("camCloseBtn").addEventListener("click", closeCamera);
+document.getElementById("snapBtn").addEventListener("click", ()=>{
+  if(!cam.videoWidth){ toast("Camera is still starting…"); return; }
+  const c = document.createElement("canvas");
+  c.width = cam.videoWidth; c.height = cam.videoHeight;
+  c.getContext("2d").drawImage(cam,0,0);
+  closeCamera();
+  setSource(c);
+  toast("Captured — pick a mode 👇");
+});
+
+/* ---------- intensity + compare ---------- */
+const slider = document.getElementById("intensity");
+slider.addEventListener("input", ()=>{
+  intensity = slider.value/100;
+  document.getElementById("intensityVal").textContent = slider.value + "%";
+  render();
+});
+const compareBtn = document.getElementById("compareBtn");
+const setCompare = v=>{ comparing = v; render(); };
+compareBtn.addEventListener("pointerdown", e=>{ e.preventDefault(); setCompare(true); });
+["pointerup","pointerleave","pointercancel"].forEach(ev=>
+  compareBtn.addEventListener(ev, ()=>setCompare(false)));
+view.addEventListener("pointerdown", ()=>setCompare(true));
+["pointerup","pointerleave","pointercancel"].forEach(ev=>
+  view.addEventListener(ev, ()=>setCompare(false)));
+
+/* ---------- export: download + share + gallery ---------- */
+const LS_KEY = "asisawit-gallery-v1";
+function loadGallery(){
+  try{ return JSON.parse(localStorage.getItem(LS_KEY) || "[]"); }catch(e){ return []; }
+}
+function saveGallery(items){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(items)); }
+  catch(e){
+    // quota: drop oldest and retry once
+    try{ localStorage.setItem(LS_KEY, JSON.stringify(items.slice(0,6))); }catch(e2){ /* in-memory only */ }
+  }
+}
+function renderGallery(){
+  const items = loadGallery();
+  const box = document.getElementById("gallery");
+  box.innerHTML = "";
+  document.getElementById("galleryEmpty").style.display = items.length ? "none" : "block";
+  items.forEach((it, idx)=>{
+    const d = document.createElement("div"); d.className = "gitem";
+    const img = document.createElement("img"); img.src = it.thumb; img.alt = it.mode + " creation";
+    const del = document.createElement("button");
+    del.type = "button"; del.className = "del"; del.textContent = "×";
+    del.setAttribute("aria-label","Delete creation");
+    del.addEventListener("click", ()=>{
+      const arr = loadGallery(); arr.splice(idx,1); saveGallery(arr); renderGallery();
+    });
+    const cap = document.createElement("div"); cap.className = "cap"; cap.textContent = it.mode;
+    d.appendChild(img); d.appendChild(del); d.appendChild(cap);
+    box.appendChild(d);
+  });
+}
+function addToGallery(){
+  const scale = 320 / view.width;
+  const t = document.createElement("canvas");
+  t.width = 320; t.height = Math.max(1, Math.round(view.height*scale));
+  t.getContext("2d").drawImage(view,0,0,t.width,t.height);
+  const items = loadGallery();
+  items.unshift({thumb:t.toDataURL("image/jpeg",0.72), mode:currentMode.name, at:Date.now()});
+  saveGallery(items.slice(0,12));
+  renderGallery();
+}
+function exportBlob(cb){
+  comparing = false; render();
+  view.toBlob(b=>cb(b), "image/jpeg", 0.92);
+}
+document.getElementById("downloadBtn").addEventListener("click", ()=>{
+  exportBlob(blob=>{
+    if(!blob){ toast("Download failed in this browser."); return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "as-i-saw-it-" + currentMode.id + ".jpg";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+    addToGallery();
+    toast("Saved — check your downloads 📸");
+  });
+});
+document.getElementById("shareBtn").addEventListener("click", ()=>{
+  exportBlob(async blob=>{
+    if(!blob){ toast("Share failed in this browser."); return; }
+    const file = new File([blob], "as-i-saw-it-" + currentMode.id + ".jpg", {type:"image/jpeg"});
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      try{
+        await navigator.share({files:[file], title:"As I Saw It",
+          text:"Made with As I Saw It — " + currentMode.name + " mode"});
+        addToGallery();
+      }catch(e){ /* user cancelled */ }
+    } else {
+      toast("Sharing isn't supported here — use Download instead.");
+    }
+  });
+});
+
+/* ---------- init ---------- */
+setSource(demoScene());
+renderGallery();
+</script>
+</body>
+</html>

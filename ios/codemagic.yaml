@@ -1,0 +1,41 @@
+# Codemagic workflows for As I Saw It.
+#
+# Phase 1/2: "ios-unsigned" compiles the app on a cloud Mac with
+# signing disabled. No Apple Developer account is needed for this.
+#
+# Later (TestFlight): after Ahmed enrolls in the Apple Developer
+# Program ($99/year, paid by Ahmed directly to Apple), add a signed
+# workflow: connect App Store Connect in Codemagic, let it manage
+# certificates/provisioning, archive with signing enabled, and
+# publish to TestFlight. Do not put Apple credentials in this file.
+workflows:
+  ios-unsigned:
+    name: iOS unsigned simulator build
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+      vars:
+        XCODE_PROJECT: "AsISawIt.xcodeproj"
+        XCODE_SCHEME: "AsISawIt"
+    scripts:
+      - name: Install XcodeGen if needed
+        script: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+      - name: Generate Xcode project
+        script: xcodegen generate
+      - name: Build for iOS Simulator (unsigned)
+        script: |
+          set -o pipefail
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+    artifacts:
+      - DerivedData/Build/Products/**/*.app
