@@ -44,7 +44,8 @@
   .sliderRow label{font-size:14px; color:var(--muted); white-space:nowrap}
   input[type=range]{flex:1; accent-color:var(--accent); height:28px}
   #intensityVal{font-variant-numeric:tabular-nums; min-width:44px; text-align:right}
-  video#cam{width:100%; border-radius:14px; background:#000; display:none}
+  video#cam{position:absolute; width:1px; height:1px; opacity:0; pointer-events:none}
+  canvas#camView{width:100%; height:auto; border-radius:14px; background:#000; display:none; margin-top:12px}
   .gallery{display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:10px}
   .gitem{position:relative}
   .gitem img{width:100%; aspect-ratio:1; object-fit:cover; border-radius:12px; display:block}
@@ -68,7 +69,7 @@
     <h1>As I Saw It</h1>
     <p class="tag">You saw the view. Now make the photo look the way your eyes saw it —
        natural, historical, Egypt in the 90s, and more.</p>
-    <span class="badge">Free version v3 · modes fixed · all 10 modes</span>
+    <span class="badge">Free version v4 · live camera modes</span>
   </header>
 
   <section class="card" aria-label="Photo editor">
@@ -82,6 +83,7 @@
       <input type="file" id="fileInput" accept="image/*" hidden>
     </div>
     <video id="cam" playsinline autoplay muted></video>
+    <canvas id="camView" aria-label="Live camera preview with mode applied"></canvas>
     <div class="row" id="camRow" style="display:none">
       <button class="primary" id="snapBtn" type="button">Take photo</button>
       <button id="camCloseBtn" type="button">Close camera</button>
@@ -397,9 +399,38 @@ fileInput.addEventListener("change", ()=>{
   fileInput.value = "";
 });
 
-/* ---------- camera ---------- */
+/* ---------- camera with LIVE mode preview ---------- */
+// The raw <video> stays hidden (1px, transparent — display:none can freeze
+// frames on iOS Safari); what Ahmed sees is #camView, a canvas that draws
+// each video frame and applies the current mode's pixels + overlay live.
 const cam = document.getElementById("cam");
+const camView = document.getElementById("camView");
+const camCtx = camView.getContext("2d", { willReadFrequently:true });
 let camStream = null;
+let camRaf = null;
+let camLastFrame = 0;
+
+function drawCamFrame(now){
+  camRaf = requestAnimationFrame(drawCamFrame);
+  if(now - camLastFrame < 33) return;          // ~30fps cap for iPhone
+  camLastFrame = now;
+  const vw = cam.videoWidth, vh = cam.videoHeight;
+  if(!vw || !vh || cam.readyState < 2) return;
+  // Process at reduced resolution (max 720 wide); display full width.
+  const scale = Math.min(1, 720 / vw);
+  const w = Math.max(2, Math.round(vw * scale));
+  const h = Math.max(2, Math.round(vh * scale));
+  if(camView.width !== w || camView.height !== h){ camView.width = w; camView.height = h; }
+  camCtx.globalAlpha = 1;
+  camCtx.drawImage(cam, 0, 0, w, h);
+  if(!comparing){
+    applyModePixels(camCtx, w, h, currentMode, intensity);
+    camCtx.globalAlpha = intensity;
+    drawOverlay(camCtx, w, h, currentMode.overlay);
+    camCtx.globalAlpha = 1;
+  }
+}
+
 async function openCamera(){
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
     toast("Camera isn't available in this browser — upload a photo instead.");
@@ -410,16 +441,27 @@ async function openCamera(){
       video:{ facingMode:"environment" }, audio:false
     });
     cam.srcObject = camStream;
-    cam.style.display = "block";
+    if(cam.readyState < 1){
+      await new Promise(res=>{
+        cam.addEventListener("loadedmetadata", res, { once:true });
+        setTimeout(res, 3000);                 // never hang on metadata
+      });
+    }
+    try{ await cam.play(); }catch(e){ /* autoplay attr usually covers it */ }
+    camView.style.display = "block";
     document.getElementById("camRow").style.display = "flex";
-    cam.scrollIntoView({behavior:"smooth", block:"center"});
+    if(camRaf === null){ camLastFrame = 0; camRaf = requestAnimationFrame(drawCamFrame); }
+    camView.scrollIntoView({behavior:"smooth", block:"center"});
+    toast("Modes are LIVE — tap a mode below 👇");
   }catch(e){
     toast("Camera permission was blocked — upload a photo instead.");
   }
 }
 function closeCamera(){
+  if(camRaf !== null){ cancelAnimationFrame(camRaf); camRaf = null; }
   if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream = null; }
-  cam.srcObject = null; cam.style.display = "none";
+  cam.srcObject = null;
+  camView.style.display = "none";
   document.getElementById("camRow").style.display = "none";
 }
 document.getElementById("cameraBtn").addEventListener("click", openCamera);
