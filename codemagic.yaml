@@ -1,0 +1,22 @@
+workflows:
+  ios-unsigned:
+    name: iOS unsigned simulator build
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install tools
+        script: |
+          brew install xcodegen
+          pip3 install --break-system-packages Pillow || pip3 install Pillow
+      - name: Generate icon and project
+        script: |
+          cd ios
+          python3 scripts/make_icon.py
+          xcodegen generate
+      - name: Build unsigned
+        script: |
+          cd ios
+          set -o pipefail
+          xcodebuild -project AsISawIt.xcodeproj -scheme AsISawIt -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
