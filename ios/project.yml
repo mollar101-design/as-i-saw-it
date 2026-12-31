@@ -45,3 +45,5 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_FILE: AsISawIt/Info.plist
         ENABLE_PREVIEWS: "YES"
+
+# CI retrigger 2026-12-31: run 1 cancelled, runner capacity
